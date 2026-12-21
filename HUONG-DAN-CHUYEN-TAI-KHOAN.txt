@@ -1,0 +1,1 @@
+BoxGrid hosting riêng: cấu hình APP_ORIGIN, BOXGRID_OWNER_EMAIL và Google OAuth client trong .env trên server. Node.js 24+ và thư mục data bền vững. Đăng ký email dưới Tài khoản & phân quyền. Sao lưu hồ sơ PDF/JSON trước khi chuyển domain; dữ liệu trình duyệt, liên kết thư mục Drive và danh sách thành viên cũ không tự chuyển.

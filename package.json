@@ -1,0 +1,1 @@
+{"name":"boxgrid-cloudflare-free","version":"40.0.0","private":true,"type":"module","scripts":{"test":"node --test tests/*.test.cjs","deploy":"wrangler deploy","refresh-offline":"node scripts/update-offline-release.cjs"},"devDependencies":{"wrangler":"^4"},"engines":{"node":">=24"}}

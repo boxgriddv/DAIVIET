@@ -1,0 +1,24 @@
+✔ Verified email membership and server-side role checks (211.287748ms)
+Verified selected actual sheet in CAD, 1:1 PDF TrimBox, SVG/JSX, technical sheet, saved records, trim changes, rotation, laminated wave size, ranking and RAM reset.
+✔ tests/actual-production-sheet.test.cjs (3341.835723ms)
+✔ Google login adapter: private app, state/replay, verified email, roles, cookies and logout (1341.619551ms)
+Glue nesting: PDF 1/2/4 alignment and handed pairs, unchanged bottom profile, relief arcs, 4 rotations, 2–12 blanks, custom grid and optimizer passed.
+✔ tests/glue-nesting.test.cjs (121091.998435ms)
+Integrated cost: CAD dimensions unchanged, roll/ram, whole ream, combined laminated/half carton, tier ranking, selected stock archive and 2-page A4 verified.
+✔ tests/integrated-cost.test.cjs (3684.010954ms)
+Production fees: 7 per-product rates, no legacy plate or generic finishing charges, fixed die once per lot, 9 tiers, half carton, validation, saved records and 2-page A4.
+✔ tests/production-fees.test.cjs (3507.561315ms)
+Verified manifest, exact offline assets, successful offline startup, no auth bypass, incomplete cache rejection and device cache loss.
+✔ tests/pwa.test.cjs (2028.843296ms)
+RAM full-sheet, separate trims, kerf, rotation, machine bounds, cost-off, laminated and saved A4 verified.
+✔ tests/ram-full-cut.test.cjs (3206.40352ms)
+Technical sheet: A4 1 page, Unicode, snapshot integrity, paper quantities, vector drawing, Drive output and basic record passed.
+✔ tests/technical-sheet.test.cjs (2461.978068ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 121171.625903

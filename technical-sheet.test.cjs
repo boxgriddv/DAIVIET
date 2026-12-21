@@ -1,0 +1,21 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),cp=require('node:child_process');
+const ctx=vm.createContext({console,TextEncoder,Uint8Array,Blob,atob,Intl,localStorage:{getItem(){return null}},document:{querySelector(){return null}}});
+for(const f of ['templates.js','pro-engine.js','pro-export.js','technical-fonts.js','technical-pdf.js','drive-archive.js'])vm.runInContext(fs.readFileSync('dist/'+f,'utf8'),ctx,{filename:f});
+ctx.assert=assert;
+const result=vm.runInContext(`(()=>{
+ const p=Pro.fresh('cai'); Object.assign(p,{w:124,d:124,h:90,qty:10000,waste:3,count:2}); const c=Pro.calc(p);
+ const stock=(pp)=>{const f=pp?.best;if(!f)return null;return {w:f.w,h:f.h,count:f.count,eff:f.eff,pieceWidth:pp.cw,pieceHeight:pp.ch,gsm:pp.gsm,sheets:Math.ceil(c.printSheets/f.count),weightKg:PaperCatalog.weight(f.w,f.h,pp.gsm,Math.ceil(c.printSheets/f.count))}};
+ const r={id:'test-a4',code:'HT001_124x124x90',name:'Hộp cao cấp - thử nghiệm',baseName:'Hộp cao cấp - thử nghiệm',type:Pro.label.cai,w:c.l.w,h:c.l.h,date:'2026-12-17',updatedAt:'2026-12-17T12:00:00Z',status:'Chờ duyệt',pro:p,proResolved:c.p,productDimensions:[124,124,90],production:{count:c.p.count,rows:c.l.rows,cols:c.l.cols,printWidth:c.pp.cw,printHeight:c.pp.ch,quantity:c.p.qty,waste:c.p.waste,printSheets:c.printSheets,materialLabel:PaperCatalog.name(c.p),main:stock(c.pp),wave:stock(c.pp.wave)},layers:{CUT:true,CREASE:true,BLEED:false,MARK:true,DIM:true,BOARD:true},svg:Pro.svg(c)};
+ r.technicalSheet=TechnicalSheet.capture(r);
+ assert(TechnicalSheet.hasSnapshot(r));assert.equal(r.technicalSheet.printSheets,c.printSheets);assert.equal(r.technicalSheet.layoutWidth,c.l.w);assert.equal(r.technicalSheet.stockRows[0].sheets,Math.ceil(c.printSheets/c.pp.best.count));assert(r.technicalSheet.diagram.paths.some(a=>a.type==='CUT'));assert(DriveArchive.validateRecord(r));assert.equal(TechnicalSheet.filename(r),'HT001_124x124x90mm_THONG-SO-KY-THUAT_A4.pdf');
+ const saved=JSON.parse(JSON.stringify(r));saved.pro.w=999;assert.equal(TechnicalSheet.snapshot(saved).productDims[0],124);assert.equal(TechnicalSheet.snapshot(saved).layoutWidth,c.l.w);
+ const output=DriveArchive.outputs(r);assert(output.out.some(([n])=>n==='HT001_124x124x90mm_THONG-SO-KY-THUAT_A4.pdf'));assert(output.out.some(([n])=>n==='HT001_124x124x90mm.pdf'));
+ const pdf=TechnicalSheet.pdf(saved);
+ const plain={id:'basic',code:'HC002',name:'Hồ sơ cũ',type:'Chữ nhật',date:'2026-12-17',status:'Chờ duyệt',w:165,h:120};
+ assert.equal(TechnicalSheet.capture(plain).diagram,null);
+ return {pdf,plain:TechnicalSheet.pdf(plain),sheet:r.technicalSheet};
+})()`,ctx);
+const path=process.env.BOXGRID_PDF_SAMPLE||'/tmp/boxgrid-test-technical-a4.pdf';fs.writeFileSync(path,Buffer.from(result.pdf));fs.writeFileSync('/tmp/boxgrid-technical-basic-a4.pdf',Buffer.from(result.plain));
+const info=cp.execFileSync('/usr/bin/pdfinfo',[path],{encoding:'utf8'});assert(/Pages:\s+1\b/.test(info));assert(/Page size:\s+595\.276 x 841\.89 pts \(A4\)/.test(info)||/Page size:\s+595\.27\d x 841\.8\d pts/.test(info));
+const txt=cp.execFileSync('/usr/bin/pdftotext',['-layout',path,'-'],{encoding:'utf8'});for(const s of ['PHIẾU THÔNG SỐ SẢN XUẤT','HT001_124x124x90','124 × 124 × 90 mm','THÔNG SỐ KỸ THUẬT','ĐỊNH MỨC GIẤY','SẢN XUẤT'])assert(txt.includes(s),s);
+console.log('Technical sheet: A4 1 page, Unicode, snapshot integrity, paper quantities, vector drawing, Drive output and basic record passed.');

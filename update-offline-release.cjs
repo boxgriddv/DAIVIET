@@ -1,0 +1,12 @@
+const fs=require('node:fs'),crypto=require('node:crypto'),path=require('node:path');
+const base='dist';
+const files=['./','account.js','account.css','style.css','dai-viet.css','cad-layout.css','mobile-pwa.css','paper-cost.css','paper-cost-engine.js','integrated-cost.js','pwa.js','templates.js','pro-engine.js','pro-export.js','technical-fonts.js','technical-pdf.js','pro-ui.js','drive-archive.js','app.js','manifest.webmanifest','assets/dai-viet-design.jpg','assets/icon-192.png','assets/icon-512.png','assets/icon-maskable-512.png','assets/apple-touch-icon.png'];
+const sha=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
+const entries=Object.fromEntries(files.map(f=>[f,sha(fs.readFileSync(path.join(base,f==='./'?'index.html':f)))]));
+const sw=path.join(base,'sw.js');
+let source=fs.readFileSync(sw,'utf8');
+const stable=source.replace(/const RELEASE='[^']+';/,"const RELEASE='';").replace(/const FILES=\{[^\n]*\};/,'const FILES={};');
+const release=sha(JSON.stringify(entries)+stable).slice(0,16);
+source=source.replace(/const RELEASE='[^']+';/,"const RELEASE='"+release+"';").replace(/const FILES=\{[^\n]*\};/,'const FILES='+JSON.stringify(entries)+';');
+fs.writeFileSync(sw,source);
+console.log('Offline version',release,':',Object.keys(entries).length,'verified assets.');

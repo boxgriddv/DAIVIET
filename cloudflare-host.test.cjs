@@ -1,0 +1,74 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {DatabaseSync}=require('node:sqlite');
+const {generateKeyPairSync,sign}=require('node:crypto');
+const origin='https://boxgrid.test';
+test('Google login adapter: private app, state/replay, verified email, roles, cookies and logout',async()=>{
+ const {createApplication}=await import('../worker/cloudflare.mjs');
+ let person={sub:'owner-user',email:'owner@gmail.com',email_verified:true};
+ let fetchCalls=0,nonce='',invalidSignature=false;
+ const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+ const jwk={...publicKey.export({format:'jwk'}),kid:'test-key',alg:'RS256',use:'sig'};
+ const jwt=()=>{const b=x=>Buffer.from(JSON.stringify(x)).toString('base64url');const h=b({alg:'RS256',kid:'test-key'}),t=Math.floor(Date.now()/1000);const data=h+'.'+b({...person,iss:'https://accounts.google.com',aud:'test-client',nonce,iat:t,exp:t+600});return data+'.'+(invalidSignature?'AAAA':sign('RSA-SHA256',Buffer.from(data),privateKey).toString('base64url'))};
+ const mockGoogle=async(url,opts)=>{
+  fetchCalls++;
+  if(url==='https://oauth2.googleapis.com/token'){
+   assert.equal(opts.method,'POST');
+   assert.equal(opts.body.get('code'),'server-code');
+   assert.match(opts.body.get('code_verifier'),/^[A-Za-z0-9_-]{43}$/);
+   assert.equal(opts.body.get('redirect_uri'),origin+'/auth/google/callback');
+   return Response.json({access_token:'test-only',id_token:jwt()});
+  }
+  if(url==='https://www.googleapis.com/oauth2/v3/certs')return Response.json({keys:[jwk]});
+  assert.equal(url,'https://openidconnect.googleapis.com/v1/userinfo');
+  assert.equal(opts.headers.Authorization,'Bearer test-only');
+  return Response.json(person);
+ };
+ const db=new DatabaseSync(':memory:');
+ const fs=require('node:fs'),path=require('node:path');
+ for(const f of fs.readdirSync('migrations').sort()) db.exec(fs.readFileSync(path.join('migrations',f),'utf8'));
+ const DB={prepare(sql){const q=db.prepare(sql);const bound=(args=[])=>({first:async()=>q.get(...args)||null,all:async()=>({results:q.all(...args)}),run:async()=>q.run(...args)});return {...bound(),bind:(...args)=>bound(args)}}};
+ const ASSETS={fetch:async req=>{const p=new URL(req.url).pathname;const f=path.resolve('dist','.'+p);return f.startsWith(path.resolve('dist')+path.sep)&&fs.existsSync(f)&&fs.statSync(f).isFile()?new Response(fs.readFileSync(f)):new Response(null,{status:404})}};
+ const env={DB,ASSETS,BOXGRID_OWNER_EMAIL:'owner@gmail.com',APP_ORIGIN:origin,GOOGLE_CLIENT_ID:'test-client',GOOGLE_CLIENT_SECRET:'test-secret'};
+ const app=createApplication({origin,owner:'owner@gmail.com',clientId:'test-client',clientSecret:'test-secret'},env,{fetchFn:mockGoogle});
+ const {default:worker}=await import('../worker/cloudflare.mjs');
+ assert.equal((await worker.fetch(new Request(origin),{})).status,503);
+ assert.equal((await worker.fetch(new Request('https://wrong.invalid'),env)).status,400);
+ const run=(p,{cookie='',method='GET',body,from=origin,headers={}}={})=>app.handle(new Request(origin+p,{method,headers:{...(cookie?{Cookie:cookie}:{}),...(body?{'Content-Type':'application/json',Origin:from}:{}),...headers},...(body?{body:JSON.stringify(body)}:{})}));
+ const cookiePart=(r,key)=>r.headers.getSetCookie().find(c=>c.startsWith(key+'=')).split(';')[0];
+ async function begin(){const r=await run('/auth/google/start');assert.equal(r.status,303);const loc=new URL(r.headers.get('Location'));assert.equal(loc.hostname,'accounts.google.com');nonce=loc.searchParams.get('nonce');assert.equal(loc.searchParams.get('code_challenge_method'),'S256');const cookie=cookiePart(r,'__Host-boxgrid-state');assert.match(r.headers.getSetCookie()[0],/HttpOnly.*Secure/);return {cookie,path:'/auth/google/callback?code=server-code&state='+loc.searchParams.get('state')}}
+ async function signIn(){const x=await begin(),r=await run(x.path,{cookie:x.cookie});assert.equal(r.status,303);assert.equal((await run(x.path,{cookie:x.cookie})).status,400);return cookiePart(r,'__Host-boxgrid-session')}
+ assert.equal((await run('/')).status,200);
+ assert.equal((await run('/app.js')).status,401);
+ assert.equal((await run('/api/account',{headers:{'oai-authenticated-user-id':'forged','oai-authenticated-user-email':'owner@gmail.com'}})).status,401);
+ const initial=await begin();
+ assert.equal((await run(initial.path)).status,400);
+ assert.equal(fetchCalls,0);
+ const owner=await signIn();
+ const acc=await (await run('/api/account',{cookie:owner})).json();assert.equal(acc.account.role,'admin');
+ assert.equal((await run('/app.js',{cookie:owner})).status,200);
+ const member={action:'save',email:'designer@gmail.com',name:'Designer',role:'designer'};
+ assert.equal((await run('/api/members',{method:'POST',cookie:owner,body:member,from:'https://forged.test'})).status,403);
+ assert.equal((await run('/api/members',{method:'POST',cookie:owner,body:member})).status,200);
+ person={sub:'member-user',email:'designer@gmail.com',email_verified:true};
+ const editor=await signIn();
+ assert.equal((await (await run('/api/account',{cookie:editor})).json()).account.role,'designer');
+ assert.equal((await run('/api/members',{cookie:editor})).status,403);
+ assert.equal((await run('/api/members',{cookie:editor,method:'POST',body:member})).status,403);
+ assert.equal((await run('/api/members',{cookie:owner,method:'POST',body:{action:'revoke',email:member.email}})).status,200);
+ assert.equal((await run('/api/account',{cookie:editor})).status,401);
+ person={sub:'other-user',email:'uninvited@gmail.com',email_verified:true};
+ const other=await signIn();
+ assert.equal((await run('/api/account',{cookie:other})).status,403);
+ assert.equal((await run('/app.js',{cookie:other})).status,401);
+ person={sub:'unverified',email:'x@gmail.com',email_verified:false};
+ const invalid=await begin();assert.equal((await run(invalid.path,{cookie:invalid.cookie})).status,401);
+ invalidSignature=true;const forged=await begin();assert.equal((await run(forged.path,{cookie:forged.cookie})).status,401);invalidSignature=false;
+ person={sub:'unmanaged',email:'someone@non-google.example',email_verified:true};
+ const unmanaged=await begin();assert.equal((await run(unmanaged.path,{cookie:unmanaged.cookie})).status,403);
+ assert.equal((await run('/auth/logout',{cookie:owner})).status,303);
+ assert.equal((await run('/api/account',{cookie:owner})).status,401);
+ assert.equal((await run('/data/boxgrid.sqlite')).status,401);
+ assert.equal((await run('/.env')).status,401);
+ db.close();
+});

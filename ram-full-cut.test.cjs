@@ -1,0 +1,27 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),cp=require('node:child_process');
+const ctx=vm.createContext({console,assert,TextEncoder,Uint8Array,Blob,atob,Intl,localStorage:{getItem(){return null},setItem(){}},document:{querySelector(){return null}}});
+for(const f of ['templates.js','pro-engine.js','pro-export.js','technical-fonts.js','technical-pdf.js','pro-ui.js','paper-cost-engine.js','integrated-cost.js'])vm.runInContext(fs.readFileSync('dist/'+f,'utf8'),ctx,{filename:f});
+const pdf=vm.runInContext(`(()=>{
+ const cfg={...IntegratedCost.base,source:'ram',priceMode:'manual',ramPrice:20000,cartonPrice:16000,maxLong:1200,maxShort:900};
+ const p={...Pro.fresh('cai'),w:100,d:50,h:100,gsm:400,paperCutW:420,paperCutH:570,paperStock:'900x1200',paperRotate:false,paperTrim:5,paperTrimY:10,paperKerf:2};
+ let r=Pro.calc(p);const orig=r.l;
+ IntegratedCost.prepare(r,cfg);assert(r.costContext.active,r.costContext.error);
+ let f=r.pp.best;assert.equal(f.count,4);assert.equal(f.pieceW,444);assert.equal(f.pieceH,589);
+ assert.equal(f.spareW,0);assert.equal(f.spareH,0);assert(Math.abs(f.eff-100*4*444*589/(900*1200))<1e-8);
+ assert.equal(f.cost.kg,900*1200*f.cost.bought*400/1e9);assert.equal(f.cost.paper,f.cost.kg*cfg.ramPrice);
+ let diagram=Pro.stockDiagram(r.pp,f);
+ assert.equal(diagram.pieces.length,4);assert.equal(diagram.pieces[0].x,5);assert.equal(diagram.pieces[0].y,10);assert.equal(diagram.pieces[3].x+diagram.pieces[3].w,895);assert.equal(diagram.pieces[3].y+diagram.pieces[3].h,1190);
+ proSelectedStock={};restoreStockChoices(r);
+ let actual=actualProduction(r);assert.equal(actual.pp.cw,444);assert.equal(actual.pp.ch,589);assert.equal(actual.l.w,orig.w);assert.equal(actual.l.h,orig.h);
+ let snap=stockSnapshot(r,'main');assert.equal(snap.trim,5);assert.equal(snap.trimY,10);assert.equal(snap.kerf,2);
+ let record={id:'ram',code:'HT001_100x50x100',type:Pro.label.cai,w:r.l.w,h:r.l.h,pro:r.p,proResolved:r.p,productDimensions:[100,50,100],production:{actualSheet:true,count:r.p.count,rows:r.l.rows,cols:r.l.cols,quantity:r.p.qty,printSheets:r.printSheets,printWidth:actual.pp.cw,printHeight:actual.pp.ch,main:snap},costPlan:IntegratedCost.snapshot(r,f,null)};
+ const s=TechnicalSheet.capture(record);assert.equal(s.printWidth,444);assert.equal(s.paperStock.pieceH,589);assert.equal(s.stockRows[0].trimY,10);
+ assert.equal(Pro.fromRecord(record).pp.cw,444);
+ let exact=Pro.calc(p);IntegratedCost.prepare(exact,{...cfg,ramFullSize:false});assert.equal(exact.pp.best.pieceW,420);assert.equal(exact.pp.best.pieceH,570);assert(exact.pp.best.spareW>0);
+ let capped=Pro.calc(p);IntegratedCost.prepare(capped,{...cfg,maxShort:430,maxLong:580});assert.equal(capped.pp.best.pieceW,430);assert.equal(capped.pp.best.pieceH,580);assert(capped.pp.best.spareW>0);
+ let noCost=Pro.calc(p);IntegratedCost.prepare(noCost,{...cfg,enabled:false});assert.equal(noCost.pp.best.pieceW,444);assert.equal(noCost.pp.best.pieceH,589);
+ let rotated=Pro.calc({...p,paperRotate:true,paperStock:'1200x900'});IntegratedCost.prepare(rotated,cfg);let rf=rotated.pp.best;assert(rf.cut.rot);assert.equal(rf.count,4);assert.equal(rf.pieceW,439);assert.equal(rf.pieceH,594);
+ let lam=Pro.calc({...p,wave:true,flute:'E',waveGsm:450,waveStock:'900x1200;1000x1400'});IntegratedCost.prepare(lam,cfg);assert(lam.costContext.active,lam.costContext.error);assert(lam.pp.best.wavePlan);assert.equal(lam.pp.best.wavePlan.cw,lam.pp.best.pieceW-6);assert.equal(lam.pp.best.wavePlan.ch,lam.pp.best.pieceH-6);
+ return TechnicalSheet.pdf(record);
+})()`,ctx);
+fs.writeFileSync('/tmp/boxgrid-ram-full.pdf',Buffer.from(pdf));const txt=cp.execFileSync('pdftotext',['-layout','/tmp/boxgrid-ram-full.pdf','-'],{encoding:'utf8'});assert(txt.includes('444 × 589'));assert(txt.includes('5/10 mm/cạnh'));console.log('RAM full-sheet, separate trims, kerf, rotation, machine bounds, cost-off, laminated and saved A4 verified.');
